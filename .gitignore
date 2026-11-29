@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.wiglecsv
+*.csv
+*.log
+dump978/
+.DS_Store
