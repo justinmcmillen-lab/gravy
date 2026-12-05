@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.24.2"
+APP_VERSION = "0.24.3"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -835,7 +835,9 @@ class Biscuit:
         self.store = store
         self.gps = gps
         self.client = None
-        self.state = "idle"            # idle | scanning | connecting | connected
+        self.state = "idle"            # idle | scanning | connecting | connected | stopped
+        self.gave_up = False            # stopped looking: no Biscuit within biscuit_search_secs
+        self.retry = False              # set by Settings > Look for Biscuit to look again
         self.dev_status = None          # last STATUS code
         self.status_json = {}
         self.settings_json = None
@@ -1014,12 +1016,39 @@ class Biscuit:
         delay = 2.0
         scan_errors = 0
         misses = 0
+        search_since = time.monotonic()
+
+        def out_of_time():
+            """Stop looking once the search has run longer than biscuit_search_secs (0 = never)."""
+            try:
+                limit = int(self.cfg.get("biscuit_search_secs", 60) or 0)
+            except (TypeError, ValueError):
+                limit = 60
+            if limit and time.monotonic() - search_since >= limit:
+                self.gave_up = True
+                self.state = "stopped"
+                self.last_msg = "No Biscuit found in %ds - stopped looking" % limit
+                self._link_event("stopped looking (no Biscuit in %ds)" % limit)
+                return True
+            return False
+
         while not self.stop_flag:
             if not self.cfg.get("biscuit_on", True):     # LoRa-only use: no Bluetooth searching at all
                 self.state = "off"
                 self.last_msg = "Biscuit search is off (Settings)"
+                self.gave_up = self.retry = False
+                search_since = time.monotonic()           # turning it back on gets a fresh search
                 await asyncio.sleep(1)
                 continue
+            if self.gave_up:                              # waiting for Settings > Look for Biscuit
+                self.state = "stopped"
+                if not self.retry:
+                    await asyncio.sleep(0.5)
+                    continue
+                self.gave_up = self.retry = False
+                misses = scan_errors = 0
+                search_since = time.monotonic()
+                self._link_event("looking for the Biscuit again")
             self.state = "scanning"
             try:
                 dev = await self._find(BleakScanner)
@@ -1031,9 +1060,13 @@ class Biscuit:
                     self._link_event("scan failed: %s" % str(e)[:60])
                 if scan_errors >= 3:
                     self._reset_bluez()
+                if out_of_time():
+                    continue
                 await asyncio.sleep(min(15, 2 * scan_errors))
                 continue
             if dev is None:
+                if out_of_time():
+                    continue
                 misses += 1
                 # searching keeps the radio busy and costs battery: ease off when it isn't around
                 wait = 30 if self.cfg.get("saver") else (2 if misses < 4 else 10)
@@ -1100,6 +1133,8 @@ class Biscuit:
                 self._link_event("disconnected (Biscuit search turned off)")
                 continue
             lasted = time.monotonic() - up_at if up_at else 0
+            if up_at:
+                search_since = time.monotonic()           # a dropped link gets a fresh search to reconnect
             self.fails_in_row = 0 if lasted > 60 else self.fails_in_row + 1
             if up_at:
                 self.drops += 1
@@ -4342,7 +4377,8 @@ class NavMixin:
         else:
             items.append(("Start scanning", MODES[self.mode][0] + (" (Cardputer)" if self.use_local() else "")
                           if b.state == "connected" or self.use_local() else
-                          "Biscuit off" if b.state == "off" else "no Biscuit",
+                          "Biscuit off" if b.state == "off" else
+                          "Biscuit not found" if b.state == "stopped" else "no Biscuit",
                           GOOD if b.state == "connected" or self.use_local() else DIM,
                           lambda: self._screen_key("space")))
         items.append(("Scan mode", MODES[self.mode][0], DIM, self._open_mode_menu))
@@ -4356,7 +4392,7 @@ class NavMixin:
                           lambda: self._open_screen(9)))
         bat = b.status_json.get("battery")
         pro = {"connected": "connected", "scanning": "searching", "connecting": "connecting",
-               "idle": "offline", "off": "search off"}.get(b.state, b.state)
+               "idle": "offline", "off": "search off", "stopped": "not found"}.get(b.state, b.state)
         if b.state == "connected" and isinstance(bat, int) and bat >= 0:
             pro += " %d%%" % bat
         if self.use_local():
@@ -4417,7 +4453,8 @@ class NavMixin:
              self.explain_power),
             ("Scan with", "Cardputer radios" if self.cfg.get("scanner") == "cardputer" else "Biscuit",
              self._toggle_scanner),
-            ("Look for Biscuit", "on" if self.cfg.get("biscuit_on", True) else "off (LoRa only)",
+            ("Look for Biscuit", ("stopped, select to look again" if self.b.gave_up else "on")
+             if self.cfg.get("biscuit_on", True) else "off (LoRa only)",
              self._toggle_biscuit),
             ("Cardputer Wi-Fi", "%s · %s" % (WIFI_LABEL[self.wifictl.mode], "on" if self.wifictl.is_on() else "off")
              if getattr(self, "wifictl", None) else "", self._next_wifi_mode),
@@ -4725,6 +4762,10 @@ class NavMixin:
     def _toggle_biscuit(self):
         if self.use_local():
             self.toast = ("Using the Cardputer's radios - change 'Scan with' first", time.time())
+            return
+        if self.b.gave_up and self.cfg.get("biscuit_on", True):     # stopped looking: look again
+            self.b.retry = True
+            self.toast = ("Looking for the Biscuit again", time.time())
             return
         on = not self.cfg.get("biscuit_on", True)
         self.cfg["biscuit_on"] = on
@@ -6211,10 +6252,10 @@ class UI(NavMixin):
             d.line([0, 17, W, 17], fill=THEME["LINE"])
         st = self.b.state
         col = GOOD if st == "connected" else WARN if st in ("scanning", "connecting") else \
-            DIM if st == "off" else BAD
+            DIM if st in ("off", "stopped") else BAD
         d.ellipse([5, 5, 12, 12], fill=col)
         label = {"connected": "Biscuit", "scanning": "Searching", "connecting": "Connecting",
-                 "idle": "Offline", "off": "Biscuit off"}.get(st, st)
+                 "idle": "Offline", "off": "Biscuit off", "stopped": "Not found"}.get(st, st)
         if self.use_local():
             label = "Cardputer"
             col = GOOD if self.local.running else DIM
@@ -6504,6 +6545,10 @@ class UI(NavMixin):
         if b.state == "off":
             self.text(d, (W // 2, 70), "Biscuit search is off", self.f12b, DIM, "mm")
             self.text(d, (W // 2, 90), "Settings > Look for Biscuit turns it back on", self.f9, DIM, "mm")
+            return
+        if b.state == "stopped":
+            self.text(d, (W // 2, 70), "No Biscuit found", self.f12b, DIM, "mm")
+            self.text(d, (W // 2, 90), "Stopped looking. Settings > Look for Biscuit looks again", self.f9, DIM, "mm")
             return
         if b.state != "connected":
             self.text(d, (W // 2, 70), "Biscuit not connected", self.f12b, WARN, "mm")

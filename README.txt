@@ -1,4 +1,4 @@
-GRAVY v0.24.2 - goes with your Biscuit
+GRAVY v0.24.3 - goes with your Biscuit
 By Justin McMillen
 
 INSTALL (on the CardputerZero, connected to Wi-Fi)
@@ -15,6 +15,12 @@ Then open "Gravy" from the launcher. It starts with Matrix-style code rain that 
 
 UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
+
+WHAT'S NEW IN 0.24.3
+  - Gravy stops looking for the Biscuit if it isn't found within a minute,
+    instead of searching (and using battery) forever. The top bar says
+    "Not found". Settings > Look for Biscuit looks again for another minute.
+    A dropped Biscuit gets a fresh minute to reconnect.
 
 WHAT'S NEW IN 0.24
   - Wardrive without the Biscuit: Settings > Scan with > Cardputer radios
@@ -93,6 +99,10 @@ LORA ONLY (Settings > Look for Biscuit)
   Off: Gravy stops looking for the Biscuit entirely (no Bluetooth
   searching), which saves battery and leaves the radio free. The top bar
   says "Biscuit off". Turn it back on the same way.
+  On: Gravy looks for one minute. If no Biscuit turns up it stops and the
+  top bar says "Not found"; select Look for Biscuit to look again. Change
+  the minute in ~/.config/gravy/config.json: "biscuit_search_secs": 120
+  (0 = keep looking forever, like before 0.24.3).
 
 CARDPUTER WI-FI (Settings > Cardputer Wi-Fi)
   The CardputerZero's Wi-Fi and Bluetooth share one radio chip and antenna.
