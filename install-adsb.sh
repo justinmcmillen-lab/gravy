@@ -19,6 +19,8 @@ if ! command -v readsb >/dev/null 2>&1 && [ ! -x /usr/bin/readsb ]; then
   curl -fsSL https://github.com/wiedehopf/adsb-scripts/raw/master/readsb-install.sh -o /tmp/readsb-install.sh
   bash /tmp/readsb-install.sh
 fi
+# Only run readsb while its stick is plugged in (no restart loop without it).
+sh "$(dirname "$0")/install-readsb-hotplug.sh" || true
 systemctl enable --now readsb || true
 
 echo "Checking for aircraft data..."

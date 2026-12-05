@@ -17,6 +17,9 @@ UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
 
 WHAT'S NEW IN 0.24.3
+  - ADS-B starts when you plug the RTL-SDR stick in and stops when you pull
+    it out (install-readsb-hotplug.sh, run by install-adsb.sh). Without the
+    stick readsb no longer fails and restarts every 15 seconds.
   - Gravy stops looking for the Biscuit if it isn't found within a minute,
     instead of searching (and using battery) forever. The top bar says
     "Not found". Settings > Look for Biscuit looks again for another minute.
