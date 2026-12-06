@@ -1,4 +1,4 @@
-GRAVY v0.27.0 - goes with your Biscuit
+GRAVY v0.27.1 - goes with your Biscuit
 By Justin McMillen
 
 INSTALL (on the CardputerZero, connected to Wi-Fi)
@@ -16,11 +16,10 @@ Then open "Gravy" from the launcher. It starts with Matrix-style code rain that 
 UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
 
-WHAT'S NEW IN 0.27.0
-  - Ctrl shortcuts for Terminus: Ctrl+P ping, Ctrl+S status, Ctrl+L last,
-    Ctrl+H help.
-  - Ctrl+R: send MeshCore through Terminus over Tailscale even with the
-    cap on. Ctrl+E opens the emoji picker.
+WHAT'S NEW IN 0.27.1
+  - Shortcuts in the chat with Terminus (message box empty): P ping,
+    S status, L last, H help, R route, E emoji.
+  - R: send MeshCore through Terminus over Tailscale even with the cap on.
   See LORA THROUGH TERMINUS below.
 
 WHAT'S NEW IN 0.26.0
@@ -296,7 +295,7 @@ LORA CHAT (screen 6)
 EMOJI
   Emoji in messages are drawn in colour (from the Noto Color Emoji font,
   already on the CardputerZero).
-  To send one: in the chat press the right arrow → or Ctrl+E. A grid opens with the same
+  To send one: in the chat press the right arrow → (or E in the Terminus chat). A grid opens with the same
   272 emoji as Squatch Mesh: your recent picks first, then the popular
   ones (👍 ❤️ 😂 😊 🙏 🔥 ...), then the rest.
     arrows or W A S D   move
@@ -316,20 +315,23 @@ LORA THROUGH TERMINUS
     - What Terminus hears shows up here (not the pager's position reports
       or its ping/status/last/help commands).
     - When the cap or a USB board is on MeshCore again, it takes over.
-  Ctrl+R switches between "own radio first" (the above) and "always
-  through Terminus", even with the cap on. Your choice is kept. If
-  Terminus can't be reached, your own radio is used.
   Needs Tailscale on (the Cardputer and Terminus on the same tailnet).
 
-  Shortcuts (Ctrl + a letter, on any screen):
-    Ctrl+P  ping     Ctrl+S  status (uptime, load, services)
-    Ctrl+L  last     (what Terminus heard lately)
-    Ctrl+H  help     (lists these)
-    Ctrl+R  route    Ctrl+E  emoji picker (in the chat)
+  THE CHAT WITH TERMINUS
+  Open it from the contacts list (@ in the main chat, then Terminus).
+  With the message box empty, letters are shortcuts (shown in the box):
+    P  ping     S  status (uptime, load, services)
+    L  last     (what Terminus heard lately)
+    H  help
+    R  route: "own radio first" (the above) or "always through
+       Terminus", even with the cap on. Kept across restarts; if
+       Terminus can't be reached, your own radio is used.
+    E  emoji picker
+  Once you've typed something, letters type as usual.
   With your own MeshCore radio on, P/S/L/H go to Terminus as DMs over
-  LoRa; the chat with Terminus opens and the answer arrives there.
-  Going through Terminus (no radio, or Ctrl+R), they're answered over
-  Tailscale on a page instead (ping then shows the round-trip time).
+  LoRa and the answer arrives in this chat. Going through Terminus (no
+  radio, or R), they're answered over Tailscale on a page instead (ping
+  then shows the round-trip time).
   Settings > LoRa radios shows whether Terminus can be reached.
   config.json: "lora_terminus": false turns it off; "terminus_url" is
   where meshcore-hub is (default http://terminus:8095, its Tailscale name).

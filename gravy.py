@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.27.0"
+APP_VERSION = "0.27.1"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -196,7 +196,7 @@ DEFAULT_CONFIG = {
     "meshcore_port": 5000,    # meshcore-pi companion port
     "meshcore_channel": 0,    # 0 = Public
     "lora_terminus": True,    # no MeshCore radio here (cap off)? chat through Terminus's radio instead
-    "lora_route": "auto",     # auto = own radio first, Terminus if none | terminus = always through Terminus (Ctrl+R)
+    "lora_route": "auto",     # auto = own radio first, Terminus if none | terminus = always through Terminus (R in its chat)
     "terminus_url": "http://terminus:8095",   # Terminus's meshcore-hub, over Tailscale (MagicDNS)
     "wigle_api_name": "",     # from wigle.net/account (API Name, starts with AID)
     "wigle_api_token": "",
@@ -1979,6 +1979,9 @@ class TerminusMesh(Mesh):
 
     def list_contacts(self):
         out = []
+        if self.radio_key:     # Terminus itself: its chat holds the P S L H shortcuts
+            out.append(dict(key=self.radio_key, name="Terminus", last=time.time(), lat=None, lon=None,
+                            alt=None, pos_t=0, hops=None))
         for c in self.contacts_cache:
             if c.get("type") not in ("chat", 1, None):
                 continue
@@ -2063,7 +2066,7 @@ class MeshHub(threading.Thread):
             for l in ready:
                 if l.state == "connected":
                     return l
-        # Ctrl+R "always through Terminus", or the cap is off this Cardputer (or its radio
+        # "Always through Terminus" (R in its chat), or the cap is off this Cardputer (or its radio
         # isn't up): Terminus's radio stands in. If Terminus can't be reached, our own radio does.
         if net == "meshcore" and self.terminus.state == "connected" and (
                 self.cfg.get("lora_route") == "terminus"
@@ -5253,9 +5256,9 @@ class NavMixin:
                 rows.append(("t", l.err, None))
             if l is getattr(hub, "terminus", None):
                 via_t = self.cfg.get("lora_route") == "terminus"
-                rows.append(("k", "Route: %s (Ctrl+R changes it)." % (
+                rows.append(("k", "Route: %s (R in the Terminus chat changes it)." % (
                     "always through Terminus" if via_t else "own radio first"), None))
-                rows.append(("t", "Messages go out from Terminus's radio, as Terminus. Without Ctrl+R it's "
+                rows.append(("t", "Messages go out from Terminus's radio, as Terminus. Otherwise it's "
                              "used only when the cap is off and no USB board is on MeshCore.", None))
                 continue
             if l is not hub.cap and l.state != "connected":
@@ -7097,6 +7100,8 @@ class UI(NavMixin):
         while shown and self.tlen(d, "> " + shown + "_", self.f10) > W - 40:
             shown = shown[1:]
         self.text(d, (4, cy + 2), "> " + shown + caret, self.f10, ACC)
+        if not self.compose and self.is_terminus_peer():
+            self.text(d, (24, cy + 3), self.fit(d, self.TERMINUS_HINT, self.f9, W - 60), self.f9, DIM)
         self.text(d, (W - 4, cy + 3), "%d" % (self.maxlen() - self.used()), self.f9, DIM, "ra")
         # messages, newest at the bottom
         msgs = m.visible(peer["key"] if peer else None)
@@ -7904,18 +7909,28 @@ class UI(NavMixin):
     def maxlen(self):
         return 150 if self.m.net == "meshcore" else 200
 
-    # ---- Ctrl shortcuts (any screen)
-    #   Ctrl+P ping   Ctrl+S status   Ctrl+L last   Ctrl+H help   -> Terminus's radio commands
-    #   Ctrl+R        MeshCore route: auto (own radio first) / always through Terminus
-    #   Ctrl+E        emoji picker (in the chat)
+    # ---- Terminus chat shortcuts: in the DM with Terminus, with the message box empty,
+    #   P ping   S status   L last   H help   -> Terminus's radio commands
+    #   R        MeshCore route: auto (own radio first) / always through Terminus
+    #   E        emoji picker
     TERMINUS_CMDS = {"p": "ping", "s": "status", "l": "last", "h": "help"}
+    TERMINUS_HINT = "P ping  S status  L last  H help  R route  E emoji"
 
-    def ctrl_key(self, k):
+    def is_terminus_peer(self, peer=None):
+        peer = peer or self.dm_peer
+        if not peer:
+            return False
+        t = getattr(self.m, "terminus", None)
+        rk = getattr(t, "radio_key", "") if t else ""
+        return (bool(rk) and str(peer.get("key", "")).startswith(rk[:12])) or \
+            str(peer.get("name", "")).lower() == "terminus"
+
+    def terminus_key(self, k):
         if k in self.TERMINUS_CMDS:
             self.terminus_cmd(self.TERMINUS_CMDS[k])
         elif k == "r":
             self.toggle_route()
-        elif k == "e" and self.screen == 5 and self.view is None and not self.menu:
+        elif k == "e":
             self.emoji_open()
 
     def toggle_route(self):
@@ -7979,7 +7994,7 @@ class UI(NavMixin):
             if cmd == "ping":
                 rows.append(("k", "Terminus answered over Tailscale in %.0f ms." % ms, None))
                 rows.append(("t", "This goes over the internet, not LoRa, so there's no radio signal "
-                             "to report. With the cap's radio on, Ctrl+P pings Terminus over LoRa.", None))
+                             "to report. With the cap's radio on, P pings Terminus over LoRa.", None))
             elif cmd == "status":
                 rows.append(("k", d.get("status", "?"), None))
             elif cmd == "last":
@@ -7991,14 +8006,15 @@ class UI(NavMixin):
                     rows.append(("t", m.get("text", ""), None))
             else:
                 rows.append(("h", "Shortcuts", None))
-                for k, v in (("Ctrl+P", "ping"), ("Ctrl+S", "status: uptime, load, services"),
-                             ("Ctrl+L", "last: what Terminus heard lately"), ("Ctrl+H", "this help"),
-                             ("Ctrl+R", "MeshCore route: own radio first / always via Terminus"),
-                             ("Ctrl+E", "emoji picker (in the chat)")):
+                rows.append(("t", "In the chat with Terminus, with the message box empty:", None))
+                for k, v in (("P", "ping"), ("S", "status: uptime, load, services"),
+                             ("L", "last: what Terminus heard lately"), ("H", "this help"),
+                             ("R", "MeshCore route: own radio first / always via Terminus"),
+                             ("E", "emoji picker")):
                     rows.append(("k", "%s  %s" % (k, v), None))
                 rows.append(("t", "With a MeshCore radio on (the cap), these go to Terminus as DMs over "
                              "LoRa and the answer comes back in that chat. Through Terminus (no radio, "
-                             "or Ctrl+R) they're answered over Tailscale here.", None))
+                             "or R) they're answered over Tailscale here.", None))
         except Exception as e:  # noqa: BLE001
             rows = [("t", "Couldn't reach Terminus: %s" % str(e)[:80], None)]
         self.open_detail("Terminus: %s" % cmd, rows)
@@ -8080,9 +8096,6 @@ class UI(NavMixin):
             self.start = 0
             return True
         self.cycle_t = time.time()                     # using the keyboard holds the current screen
-        if name.startswith("ctrl+"):
-            self.ctrl_key(name[5:])
-            return True
         if self.screen == 11 and not self.menu and self.sdr and self.radio_key(name, ch):
             return True
         if self.screen == 12 and not self.menu and self.snd and self.sound_key(name):
@@ -8181,7 +8194,9 @@ class UI(NavMixin):
                 self.toast = ("Switching to %s..." % NETS[self.m.net], time.time())
             elif name == "enter":
                 if self.compose.strip():
-                    if self.m.state == "connected":
+                    if self.is_terminus_peer() and self.m.link_for("meshcore") is getattr(self.m, "terminus", None):
+                        self.toast = ("Going through Terminus: use P S L H here", time.time())
+                    elif self.m.state == "connected":
                         if self.dm_peer:
                             self.m.send(self.compose, peer=self.dm_peer["key"], peer_name=self.dm_peer["name"])
                         else:
@@ -8198,6 +8213,8 @@ class UI(NavMixin):
                 self.chat_scroll = max(0, self.chat_scroll - 1)
             elif name == "right":                       # emoji picker
                 self.emoji_open()
+            elif ch and not self.compose and ch.lower() in "pslhre" and self.is_terminus_peer():
+                self.terminus_key(ch.lower())           # Terminus chat: letters are shortcuts
             elif ch and self.used() + len(ch.encode("utf-8")) <= self.maxlen():
                 self.compose += ch
             return True
@@ -8357,7 +8374,6 @@ class Keyboard(threading.Thread):
         self.q = q
         self.devs = []
         self.shift = False
-        self.ctrl = False
         self.caps = False
         self.stop_flag = False
         self.esc_down = 0.0
@@ -8420,9 +8436,6 @@ class Keyboard(threading.Thread):
                         if name in SHIFTS:
                             self.shift = ev.value != 0
                             continue
-                        if name in ("KEY_LEFTCTRL", "KEY_RIGHTCTRL"):
-                            self.ctrl = ev.value != 0
-                            continue
                         if name in ("KEY_ESC", "KEY_GRAVE"):          # hold ESC ~1.5 s = quit Gravy
                             if ev.value == 1:
                                 self.esc_down = time.monotonic()
@@ -8444,9 +8457,7 @@ class Keyboard(threading.Thread):
                                 self.caps = not self.caps
                             continue
                         k, ch = decode_key(name, self.shift, self.caps)
-                        if k and self.ctrl and len(k) == 1 and k.isalpha():
-                            self.q.put(("ctrl+" + k, None))      # shortcuts: Ctrl + a letter
-                        elif k:
+                        if k:
                             self.q.put((k, ch))
                 except BlockingIOError:
                     continue
