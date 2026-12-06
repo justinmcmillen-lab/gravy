@@ -1,7 +1,7 @@
 # Gravy
 
 **A wardriving and signals app for the M5Stack CardputerZero** - goes with your Biscuit.
-By Justin McMillen. Version 0.25.0.
+By Justin McMillen. Version 0.26.0.
 
 Gravy runs on the CardputerZero's Linux and pairs with a **Biscuit Pro** (or DIY Biscuit) wardriver over
 Bluetooth - or scans with the Cardputer's own Wi-Fi and Bluetooth when there's no Biscuit around.
@@ -15,6 +15,7 @@ Bluetooth - or scans with the Cardputer's own Wi-Fi and Bluetooth when there's n
 - **LoRa chat**: MeshCore (Squatch Mesh) and Meshtastic, public channel and direct messages, on the Cap LoRa-1262
   and/or USB LoRa boards (both networks at once). With the cap off, MeshCore chat goes
   through your home server's radio (meshcore-hub) over Tailscale. Mesh nodes with distance and direction.
+  Colour emoji in the chat, with the same 272-emoji picker as Squatch Mesh (→ opens it).
 - **SDR**: ADS-B/UAT aircraft, NOAA weather alerts, 433/915 MHz sensors, APRS, weather balloons, airband,
   spectrum and signal hunt with RTL-SDR dongles.
 - **Learn**: press right on anything for a plain-English explanation, plus 18 short lessons on radio signals.

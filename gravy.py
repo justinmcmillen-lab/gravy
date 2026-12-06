@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.25.0"
+APP_VERSION = "0.26.0"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -1150,6 +1150,114 @@ class Biscuit:
                 if self.stop_flag or not self.cfg.get("biscuit_on", True):
                     break
                 await asyncio.sleep(0.25)
+
+
+# ---------------------------------------------------------------- emoji
+# The same 272 emoji as Squatch Mesh (its emoji picker set, in the same order, and its
+# "popular first" list), drawn here from the Noto Color Emoji font
+# (fonts-noto-color-emoji, SIL Open Font License) rather than Squatch's bitmaps.
+# Any other emoji the font has is drawn too; ones it lacks show as a box.
+EMOJI_FONT = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+EMOJI_CP = (
+    0x231A, 0x2600, 0x2601, 0x2614, 0x2615, 0x261D, 0x26A0, 0x26A1, 0x26BD, 0x2705,
+    0x270A, 0x270B, 0x270C, 0x2714, 0x2716, 0x2728, 0x2744, 0x274C, 0x2753, 0x2754,
+    0x2755, 0x2757, 0x2763, 0x2764, 0x2795, 0x2796, 0x2797, 0x2B50, 0x2B55, 0x1F1F1,
+    0x1F308, 0x1F30A, 0x1F310, 0x1F319, 0x1F31B, 0x1F31E, 0x1F31F, 0x1F320, 0x1F331, 0x1F333,
+    0x1F334, 0x1F337, 0x1F338, 0x1F339, 0x1F33A, 0x1F33B, 0x1F33F, 0x1F340, 0x1F341, 0x1F342,
+    0x1F355, 0x1F37A, 0x1F37B, 0x1F381, 0x1F382, 0x1F388, 0x1F389, 0x1F38A, 0x1F3AF, 0x1F3C6,
+    0x1F3C8, 0x1F3E0, 0x1F3F3, 0x1F40C, 0x1F414, 0x1F417, 0x1F41D, 0x1F41E, 0x1F426, 0x1F427,
+    0x1F428, 0x1F42D, 0x1F42E, 0x1F42F, 0x1F430, 0x1F431, 0x1F434, 0x1F435, 0x1F436, 0x1F437,
+    0x1F438, 0x1F439, 0x1F43A, 0x1F43B, 0x1F43D, 0x1F446, 0x1F447, 0x1F448, 0x1F449, 0x1F44A,
+    0x1F44B, 0x1F44C, 0x1F44D, 0x1F44E, 0x1F44F, 0x1F450, 0x1F451, 0x1F47B, 0x1F47D, 0x1F47E,
+    0x1F47F, 0x1F480, 0x1F490, 0x1F493, 0x1F494, 0x1F495, 0x1F496, 0x1F497, 0x1F498, 0x1F499,
+    0x1F49A, 0x1F49B, 0x1F49C, 0x1F49D, 0x1F49E, 0x1F49F, 0x1F4A1, 0x1F4A2, 0x1F4A3, 0x1F4A4,
+    0x1F4A5, 0x1F4A6, 0x1F4A7, 0x1F4A8, 0x1F4A9, 0x1F4AA, 0x1F4AB, 0x1F4AC, 0x1F4AD, 0x1F4AF,
+    0x1F4BB, 0x1F4C5, 0x1F4CC, 0x1F4CD, 0x1F4E1, 0x1F4E7, 0x1F4F1, 0x1F4F7, 0x1F50B, 0x1F50C,
+    0x1F511, 0x1F512, 0x1F513, 0x1F514, 0x1F515, 0x1F517, 0x1F519, 0x1F51A, 0x1F51C, 0x1F525,
+    0x1F590, 0x1F595, 0x1F596, 0x1F5A4, 0x1F5FF, 0x1F600, 0x1F601, 0x1F602, 0x1F603, 0x1F604,
+    0x1F605, 0x1F606, 0x1F607, 0x1F608, 0x1F609, 0x1F60A, 0x1F60B, 0x1F60C, 0x1F60D, 0x1F60E,
+    0x1F60F, 0x1F610, 0x1F611, 0x1F612, 0x1F613, 0x1F614, 0x1F615, 0x1F616, 0x1F617, 0x1F618,
+    0x1F619, 0x1F61A, 0x1F61B, 0x1F61C, 0x1F61D, 0x1F61E, 0x1F61F, 0x1F620, 0x1F621, 0x1F622,
+    0x1F623, 0x1F624, 0x1F625, 0x1F626, 0x1F627, 0x1F628, 0x1F629, 0x1F62A, 0x1F62B, 0x1F62C,
+    0x1F62D, 0x1F62E, 0x1F62F, 0x1F630, 0x1F631, 0x1F632, 0x1F633, 0x1F634, 0x1F635, 0x1F636,
+    0x1F637, 0x1F641, 0x1F642, 0x1F643, 0x1F644, 0x1F648, 0x1F649, 0x1F64A, 0x1F64C, 0x1F64F,
+    0x1F680, 0x1F697, 0x1F6AB, 0x1F90D, 0x1F90E, 0x1F910, 0x1F911, 0x1F912, 0x1F913, 0x1F914,
+    0x1F915, 0x1F916, 0x1F917, 0x1F918, 0x1F919, 0x1F91A, 0x1F91B, 0x1F91C, 0x1F91D, 0x1F91E,
+    0x1F91F, 0x1F920, 0x1F921, 0x1F922, 0x1F923, 0x1F924, 0x1F925, 0x1F927, 0x1F928, 0x1F929,
+    0x1F92A, 0x1F92B, 0x1F92C, 0x1F92D, 0x1F92E, 0x1F92F, 0x1F932, 0x1F970, 0x1F971, 0x1F973,
+    0x1F974, 0x1F975, 0x1F976, 0x1F97A, 0x1F981, 0x1F984, 0x1F985, 0x1F986, 0x1F989, 0x1F98B,
+    0x1F9D0, 0x1F9E1,
+)
+EMOJI_POPULAR = (
+    0x1F44D, 0x2764, 0x1F602, 0x1F60A, 0x1F64F, 0x1F525, 0x1F440, 0x2705, 0x1F62D, 0x1F605,
+    0x1F389, 0x1F44B, 0x1F4AF, 0x1F923, 0x1F601, 0x1F642, 0x1F60E, 0x1F914, 0x1F622, 0x1F621,
+    0x1F44C, 0x1F64C, 0x1F4AA, 0x270C, 0x1F4CD, 0x1F697, 0x26A1, 0x1F4E1, 0x1F60D, 0x1F618,
+    0x1F643, 0x1F644, 0x1F631, 0x1F634, 0x1F92F, 0x1F44E, 0x274C, 0x2753, 0x26A0, 0x1F680,
+)
+EMOJI_SET = frozenset(EMOJI_CP)
+EMOJI_SKIP = frozenset([0xFE0E, 0xFE0F, 0x200D, 0x20E3] + list(range(0x1F3FB, 0x1F400)))   # joiners, variation, skin tones
+
+
+def is_emoji(ch):
+    cp = ord(ch)
+    return cp in EMOJI_SET or cp >= 0x1F000 or cp in EMOJI_SKIP
+
+
+class Emoji:
+    """Colour emoji images for PIL text, cached per (codepoint, size)."""
+    font = None
+    failed = False
+    cache = {}
+
+    @classmethod
+    def img(cls, cp, px):
+        k = (cp, px)
+        if k in cls.cache:
+            return cls.cache[k]
+        im = None
+        if cls.font is None and not cls.failed:
+            try:
+                cls.font = ImageFont.truetype(EMOJI_FONT, 109)      # the font's one bitmap size
+            except OSError:
+                cls.failed = True
+        if cls.font is not None:
+            try:
+                big = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
+                ImageDraw.Draw(big).text((10, 10), chr(cp), font=cls.font, embedded_color=True)
+                box = big.getbbox()
+                if box:                                            # empty = the font lacks it
+                    big = big.crop(box)
+                    s = px / max(big.size)
+                    im = big.resize((max(1, round(big.width * s)), max(1, round(big.height * s))), Image.LANCZOS)
+            except Exception:  # noqa: BLE001
+                im = None
+        if len(cls.cache) > 600:
+            cls.cache.clear()
+        cls.cache[k] = im
+        return im
+
+
+def emoji_runs(s):
+    """Split text into ('t', text) and ('e', codepoint) pieces. Joiners and skin tones vanish."""
+    out, cur = [], ""
+    for ch in s:
+        cp = ord(ch)
+        if cp in EMOJI_SKIP:
+            continue
+        if is_emoji(ch):
+            if cur:
+                out.append(("t", cur))
+                cur = ""
+            out.append(("e", cp))
+        else:
+            cur += ch
+    if cur:
+        out.append(("t", cur))
+    return out
+
+
+def has_emoji(s):
+    return any(ord(ch) >= 0x2600 and is_emoji(ch) for ch in s)
 
 
 # ---------------------------------------------------------------- LoRa (MeshCore + Meshtastic)
@@ -4660,6 +4768,7 @@ class NavMixin:
         if hasattr(self.m, "mark_read"):
             self.m.mark_read(c["key"])
         self.compose = ""
+        self.emoji_sel = None          # emoji picker: index into emoji_order(), or None when closed
         self.chat_scroll = 0
         self._open_screen(5)
 
@@ -5284,6 +5393,8 @@ class NavMixin:
                 self.view = "home"
             return r
         if self._typing():
+            if self.screen == 5 and self.emoji_sel is not None:
+                return self.emoji_key(name, ch)
             if self.screen == 5 and (name == "esc" or (name == "left" and not self.compose)):
                 if self.dm_peer:
                     self.dm_peer = None
@@ -5989,12 +6100,50 @@ class UI(NavMixin):
         return rh + TEXT_SIZES.get(self.cfg.get("text_size", "normal"), TEXT_SIZES["normal"])[1]
 
     def text(self, d, xy, s, f, c=None, anchor="la"):
-        d.text(xy, s, font=f, fill=TXT if c is None else c, anchor=anchor)
+        fill = TXT if c is None else c
+        if not has_emoji(s):
+            d.text(xy, s, font=f, fill=fill, anchor=anchor)
+            return
+        # Text with emoji: draw piece by piece, emoji as colour images the size of the font.
+        x, y = xy
+        if anchor[0] in "mr":
+            w = self.tlen(d, s, f)
+            x -= w if anchor[0] == "r" else w / 2
+        px = self.emoji_px(f)
+        try:
+            asc, desc = f.getmetrics()
+        except AttributeError:
+            asc, desc = px, 0
+        top = {"a": y, "t": y, "m": y - (asc + desc) / 2, "s": y - asc, "b": y - asc - desc,
+               "d": y - asc - desc}.get(anchor[1:2], y)
+        base = getattr(d, "_image", None)
+        for kind, v in emoji_runs(s):
+            if kind == "t":
+                d.text((x, top), v, font=f, fill=fill, anchor="la")
+                x += d.textlength(v, font=f)
+                continue
+            im = Emoji.img(v, px)
+            if im is not None and base is not None:
+                base.paste(im, (int(x + 1 + (px - im.width) / 2), int(top + (asc + desc - im.height) / 2)), im)
+            else:
+                d.rectangle([x + 2, top + 2, x + px, top + px], outline=fill)
+            x += px + 2
+
+    @staticmethod
+    def emoji_px(f):
+        return max(9, round(getattr(f, "size", 12) * 1.3))
+
+    def tlen(self, d, s, f):
+        """Width of text, counting emoji as images the size of the font."""
+        if not has_emoji(s):
+            return d.textlength(s, font=f)
+        px = self.emoji_px(f)
+        return sum(d.textlength(v, font=f) if k == "t" else px + 2 for k, v in emoji_runs(s))
 
     def fit(self, d, s, f, width):
-        if d.textlength(s, font=f) <= width:
+        if self.tlen(d, s, f) <= width:
             return s
-        while s and d.textlength(s + "…", font=f) > width:
+        while s and self.tlen(d, s + "…", f) > width:
             s = s[:-1]
         return s + "…"
 
@@ -6005,14 +6154,14 @@ class UI(NavMixin):
             return first if (first is not None and not lines) else width
         for word in s.split(" "):
             t = (cur + " " + word).strip()
-            if d.textlength(t, font=f) <= wd():
+            if self.tlen(d, t, f) <= wd():
                 cur = t
                 continue
             if cur or (first is not None and not lines):
                 lines.append(cur)
-            while d.textlength(word, font=f) > width:     # very long word
+            while self.tlen(d, word, f) > width:     # very long word
                 cut = len(word)
-                while cut > 1 and d.textlength(word[:cut], font=f) > width:
+                while cut > 1 and self.tlen(d, word[:cut], f) > width:
                     cut -= 1
                 lines.append(word[:cut])
                 word = word[cut:]
@@ -6276,6 +6425,10 @@ class UI(NavMixin):
             [self.dash, self.wifi, self.bt, self.pro, self.gpsview, self.chat,
              self.upload, self.radar, self.alerts, self.hunt_view, self.sky, self.radio,
              self.sounds_view, self.map_view][self.screen](d)
+            if self.screen == 5 and self.emoji_sel is not None:
+                self.emoji_draw(d)
+            elif self.screen != 5:
+                self.emoji_sel = None               # left the chat: the picker closes
         self.b.fast_poll = self.screen == 3
         self.bottom(d)
         if self.cfg.get("cycle_on") and not self.busy_here():
@@ -6930,10 +7083,10 @@ class UI(NavMixin):
         d.rectangle([0, cy, W, H - 15], fill=PANEL)
         caret = "_" if int(time.time() * 2) % 2 else " "
         shown = self.compose
-        while shown and d.textlength("> " + shown + "_", font=self.f10) > W - 40:
+        while shown and self.tlen(d, "> " + shown + "_", self.f10) > W - 40:
             shown = shown[1:]
         self.text(d, (4, cy + 2), "> " + shown + caret, self.f10, ACC)
-        self.text(d, (W - 4, cy + 3), "%d" % (self.maxlen() - len(self.compose)), self.f9, DIM, "ra")
+        self.text(d, (W - 4, cy + 3), "%d" % (self.maxlen() - self.used()), self.f9, DIM, "ra")
         # messages, newest at the bottom
         msgs = m.visible(peer["key"] if peer else None)
         if not msgs and peer:
@@ -7740,6 +7893,75 @@ class UI(NavMixin):
     def maxlen(self):
         return 150 if self.m.net == "meshcore" else 200
 
+    # ---- emoji picker (chat: → opens it). Recent picks first, then Squatch Mesh's popular
+    # list, then the rest of its 272, like the picker on the pager.
+    EMOJI_COLS = 12
+
+    def emoji_order(self):
+        out, seen = [], set()
+        for cp in list(self.cfg.get("emoji_recent", []))[:11] + list(EMOJI_POPULAR) + list(EMOJI_CP):
+            if cp in EMOJI_SET and cp not in seen:
+                seen.add(cp)
+                out.append(cp)
+        return out
+
+    def emoji_open(self):
+        self.emoji_sel = 0
+
+    def emoji_key(self, name, ch):
+        order = self.emoji_order()
+        n, c = len(order), self.EMOJI_COLS
+        k = {"w": "up", "s": "down", "a": "left", "d": "right"}.get(ch or "", name)
+        if name in ("esc", "backspace") or (ch or "") == "q":
+            self.emoji_sel = None
+        elif k == "up":
+            self.emoji_sel = max(0, self.emoji_sel - c)
+        elif k == "down":
+            self.emoji_sel = min(n - 1, self.emoji_sel + c)
+        elif k == "left":
+            self.emoji_sel = max(0, self.emoji_sel - 1)
+        elif k == "right":
+            self.emoji_sel = min(n - 1, self.emoji_sel + 1)
+        elif name in ("enter", "space"):
+            cp = order[self.emoji_sel]
+            e = chr(cp)
+            if self.used() + len(e.encode("utf-8")) <= self.maxlen():
+                self.compose += e
+                rec = [cp] + [x for x in self.cfg.get("emoji_recent", []) if x != cp]
+                self.cfg["emoji_recent"] = rec[:11]
+                save_config(self.cfg)
+            else:
+                self.toast = ("Message is full", time.time())
+            self.emoji_sel = None
+        return True
+
+    def emoji_draw(self, d):
+        order = self.emoji_order()
+        c, cell, px = self.EMOJI_COLS, 26, 20
+        y0, y1 = 31, H - 31
+        rows = (y1 - y0 - 12) // cell
+        sel = min(self.emoji_sel, len(order) - 1)
+        top = max(0, sel // c - rows + 1)          # keep the selected row on screen
+        d.rectangle([0, y0, W, y1], fill=PANEL)
+        x0 = (W - c * cell) // 2
+        for r in range(rows):
+            for col in range(c):
+                i = (top + r) * c + col
+                if i >= len(order):
+                    break
+                x, y = x0 + col * cell, y0 + 2 + r * cell
+                if i == sel:
+                    d.rectangle([x, y, x + cell - 2, y + cell - 2], outline=ACC, width=2)
+                im = Emoji.img(order[i], px)
+                if im is not None:
+                    d._image.paste(im, (x + (cell - 1 - im.width) // 2, y + (cell - 1 - im.height) // 2), im)
+        self.text(d, (4, y1 - 11), "Emoji %d/%d   arrows move  ENTER insert  ESC close" % (sel + 1, len(order)),
+                  self.f9, DIM)
+
+    def used(self):
+        """Bytes the message takes on air (an emoji is 4); the limit counts these."""
+        return len(self.compose.encode("utf-8"))
+
     # ---- keys
     def _key_screen(self, name, ch, loop, biscuit):
         """name: key name ('a', '1', 'space', 'enter', 'esc', 'up', ...);
@@ -7861,7 +8083,9 @@ class UI(NavMixin):
                 self.chat_scroll += 1
             elif name == "down":
                 self.chat_scroll = max(0, self.chat_scroll - 1)
-            elif ch and len(self.compose) < self.maxlen():
+            elif name == "right":                       # emoji picker
+                self.emoji_open()
+            elif ch and self.used() + len(ch.encode("utf-8")) <= self.maxlen():
                 self.compose += ch
             return True
         if not self.menu and self.cycle_key(name, ch):

@@ -1,4 +1,4 @@
-GRAVY v0.25.0 - goes with your Biscuit
+GRAVY v0.26.0 - goes with your Biscuit
 By Justin McMillen
 
 INSTALL (on the CardputerZero, connected to Wi-Fi)
@@ -15,6 +15,11 @@ Then open "Gravy" from the launcher. It starts with Matrix-style code rain that 
 
 UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
+
+WHAT'S NEW IN 0.26.0
+  - Emoji in the LoRa chat: messages show emoji in colour, and → in the
+    chat opens an emoji picker with the same 272 emoji as Squatch Mesh.
+    See EMOJI below.
 
 WHAT'S NEW IN 0.25.0
   - LoRa without the cap: when the cap is off and no USB board is on
@@ -280,6 +285,18 @@ LORA CHAT (screen 6)
   ESC goes back to the home list. Shift and Caps work.
   Ticks: ... sending   ✓ sent   ✗ failed
   Top bar shows MC or MT plus how many unread messages.
+
+EMOJI
+  Emoji in messages are drawn in colour (from the Noto Color Emoji font,
+  already on the CardputerZero).
+  To send one: in the chat press the right arrow →. A grid opens with the same
+  272 emoji as Squatch Mesh: your recent picks first, then the popular
+  ones (👍 ❤️ 😂 😊 🙏 🔥 ...), then the rest.
+    arrows or W A S D   move
+    ENTER or SPACE      put it in your message
+    ESC                 close
+  An emoji takes 4 of the message's 150 (MeshCore) or 200 (Meshtastic)
+  bytes; the counter in the corner counts them.
 
 LORA THROUGH TERMINUS
   Terminus, the home server, has its own MeshCore radio and runs
