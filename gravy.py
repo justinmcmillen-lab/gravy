@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.26.0"
+APP_VERSION = "0.27.0"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -196,6 +196,7 @@ DEFAULT_CONFIG = {
     "meshcore_port": 5000,    # meshcore-pi companion port
     "meshcore_channel": 0,    # 0 = Public
     "lora_terminus": True,    # no MeshCore radio here (cap off)? chat through Terminus's radio instead
+    "lora_route": "auto",     # auto = own radio first, Terminus if none | terminus = always through Terminus (Ctrl+R)
     "terminus_url": "http://terminus:8095",   # Terminus's meshcore-hub, over Tailscale (MagicDNS)
     "wigle_api_name": "",     # from wigle.net/account (API Name, starts with AID)
     "wigle_api_token": "",
@@ -1890,6 +1891,7 @@ class TerminusMesh(Mesh):
         self.chan_name = "Public"
         self.last_id = ""
         self.contacts_cache = []         # hub contacts: key, name, type, last_advert, path_len, lat, lon
+        self.radio_key = ""              # Terminus's own MeshCore key (to DM it from the cap)
         self.channels = {}
         self.t_contacts = 0.0
 
@@ -1919,6 +1921,7 @@ class TerminusMesh(Mesh):
     def _refresh_contacts(self):
         code, st = self._http("/api/contacts")
         if code == 200:
+            self.radio_key = (st.get("radio") or {}).get("public_key") or self.radio_key
             self.contacts_cache = st.get("contacts") or []
             self.channels = {c.get("idx"): c.get("name") for c in st.get("channels") or []}
             chan = int(self.cfg.get("meshcore_channel", 0))
@@ -2055,12 +2058,16 @@ class MeshHub(threading.Thread):
     def link_for(self, net=None):
         net = net or self.net
         ready = [l for l in self.usb.values() if l.net == net]
-        for l in ready:
-            if l.state == "connected":
-                return l
-        # The cap is off this Cardputer (or its radio isn't up): Terminus's radio stands in.
-        if net == "meshcore" and self.terminus.state == "connected" and not (
-                self.cap.net == net and self.cap.state == "connected"):
+        if not (net == "meshcore" and self.cfg.get("lora_route") == "terminus"
+                and self.terminus.state == "connected"):
+            for l in ready:
+                if l.state == "connected":
+                    return l
+        # Ctrl+R "always through Terminus", or the cap is off this Cardputer (or its radio
+        # isn't up): Terminus's radio stands in. If Terminus can't be reached, our own radio does.
+        if net == "meshcore" and self.terminus.state == "connected" and (
+                self.cfg.get("lora_route") == "terminus"
+                or not (self.cap.net == net and self.cap.state == "connected")):
             return self.terminus
         if self.cap.net == net and (self.cap.state != "off" or not ready):
             return self.cap
@@ -4768,7 +4775,7 @@ class NavMixin:
         if hasattr(self.m, "mark_read"):
             self.m.mark_read(c["key"])
         self.compose = ""
-        self.emoji_sel = None          # emoji picker: index into emoji_order(), or None when closed
+        self.emoji_sel = None          # a new chat starts with the picker closed
         self.chat_scroll = 0
         self._open_screen(5)
 
@@ -5245,8 +5252,11 @@ class NavMixin:
             if l.err and l.state != "connected":
                 rows.append(("t", l.err, None))
             if l is getattr(hub, "terminus", None):
-                rows.append(("t", "Used for MeshCore only when the cap is off and no USB board is on "
-                             "MeshCore. Messages go out from Terminus's radio, as Terminus.", None))
+                via_t = self.cfg.get("lora_route") == "terminus"
+                rows.append(("k", "Route: %s (Ctrl+R changes it)." % (
+                    "always through Terminus" if via_t else "own radio first"), None))
+                rows.append(("t", "Messages go out from Terminus's radio, as Terminus. Without Ctrl+R it's "
+                             "used only when the cap is off and no USB board is on MeshCore.", None))
                 continue
             if l is not hub.cap and l.state != "connected":
                 rows.append(("a", "Check this board's firmware again",
@@ -6033,6 +6043,7 @@ class UI(NavMixin):
         self.scroll = 0
         self.chat_scroll = 0
         self.compose = ""
+        self.emoji_sel = None          # emoji picker: index into emoji_order(), or None when closed
         self.toast = ("", 0.0)
         self.start = time.time()
         self.rain = None
@@ -7893,6 +7904,105 @@ class UI(NavMixin):
     def maxlen(self):
         return 150 if self.m.net == "meshcore" else 200
 
+    # ---- Ctrl shortcuts (any screen)
+    #   Ctrl+P ping   Ctrl+S status   Ctrl+L last   Ctrl+H help   -> Terminus's radio commands
+    #   Ctrl+R        MeshCore route: auto (own radio first) / always through Terminus
+    #   Ctrl+E        emoji picker (in the chat)
+    TERMINUS_CMDS = {"p": "ping", "s": "status", "l": "last", "h": "help"}
+
+    def ctrl_key(self, k):
+        if k in self.TERMINUS_CMDS:
+            self.terminus_cmd(self.TERMINUS_CMDS[k])
+        elif k == "r":
+            self.toggle_route()
+        elif k == "e" and self.screen == 5 and self.view is None and not self.menu:
+            self.emoji_open()
+
+    def toggle_route(self):
+        hub = self.m
+        t = getattr(hub, "terminus", None)
+        if t is None or not self.cfg.get("lora_terminus", True):
+            self.toast = ("Terminus link is off (lora_terminus)", time.time())
+            return
+        self.cfg["lora_route"] = "auto" if self.cfg.get("lora_route") == "terminus" else "terminus"
+        save_config(self.cfg)
+        if self.cfg["lora_route"] == "terminus":
+            msg = ("MeshCore: always via Terminus" if t.state == "connected"
+                   else "Via Terminus once it's reachable (%s)" % t.state)
+        else:
+            msg = "MeshCore: own radio first"
+        self.toast = (msg, time.time())
+
+    def terminus_contact(self):
+        """Terminus as a MeshCore contact of our own radio: dict(key, name) or None."""
+        t = getattr(self.m, "terminus", None)
+        rk = getattr(t, "radio_key", "") if t else ""
+        link = self.m.link_for("meshcore") if hasattr(self.m, "link_for") else None
+        if link is None or link is t:
+            return None
+        for c in link.list_contacts():
+            if (rk and str(c.get("key", "")).startswith(rk[:12])) or str(c.get("name", "")).lower() == "terminus":
+                return dict(key=c["key"], name=c.get("name") or "Terminus")
+        return None
+
+    def terminus_cmd(self, cmd):
+        hub = self.m
+        t = getattr(hub, "terminus", None)
+        link = hub.link_for("meshcore") if hasattr(hub, "link_for") else None
+        if link is not None and link is not t and link.state == "connected":
+            # Our own radio: DM the command to Terminus; its answer comes back in that chat.
+            c = self.terminus_contact()
+            if c is None:
+                self.toast = ("Terminus isn't in this radio's contacts", time.time())
+                return
+            if hub.net != "meshcore":
+                hub.net = "meshcore"
+            self.open_dm(c)
+            hub.send(cmd, peer=c["key"], peer_name=c["name"])
+            self.toast = ("Sent %s to Terminus over LoRa" % cmd, time.time())
+            return
+        if t is None or t.state != "connected":
+            self.toast = ("No MeshCore radio and Terminus not reachable", time.time())
+            return
+        # Through Terminus over Tailscale: ask the hub, show the answer on a page.
+        threading.Thread(target=self._terminus_http_cmd, args=(t, cmd), daemon=True).start()
+        self.toast = ("Asking Terminus (%s)..." % cmd, time.time())
+
+    def _terminus_http_cmd(self, t, cmd):
+        rows = []
+        try:
+            t0 = time.monotonic()
+            code, d = t._http("/api/status?last=%d" % (5 if cmd == "last" else 3))
+            ms = (time.monotonic() - t0) * 1000
+            if code != 200:
+                raise OSError("hub answered %s" % code)
+            if cmd == "ping":
+                rows.append(("k", "Terminus answered over Tailscale in %.0f ms." % ms, None))
+                rows.append(("t", "This goes over the internet, not LoRa, so there's no radio signal "
+                             "to report. With the cap's radio on, Ctrl+P pings Terminus over LoRa.", None))
+            elif cmd == "status":
+                rows.append(("k", d.get("status", "?"), None))
+            elif cmd == "last":
+                heard = d.get("last") or []
+                if not heard:
+                    rows.append(("t", "Terminus hasn't heard anything yet.", None))
+                for m in heard:
+                    rows.append(("k", "%s %s" % (m.get("t", ""), m.get("where", "")), None))
+                    rows.append(("t", m.get("text", ""), None))
+            else:
+                rows.append(("h", "Shortcuts", None))
+                for k, v in (("Ctrl+P", "ping"), ("Ctrl+S", "status: uptime, load, services"),
+                             ("Ctrl+L", "last: what Terminus heard lately"), ("Ctrl+H", "this help"),
+                             ("Ctrl+R", "MeshCore route: own radio first / always via Terminus"),
+                             ("Ctrl+E", "emoji picker (in the chat)")):
+                    rows.append(("k", "%s  %s" % (k, v), None))
+                rows.append(("t", "With a MeshCore radio on (the cap), these go to Terminus as DMs over "
+                             "LoRa and the answer comes back in that chat. Through Terminus (no radio, "
+                             "or Ctrl+R) they're answered over Tailscale here.", None))
+        except Exception as e:  # noqa: BLE001
+            rows = [("t", "Couldn't reach Terminus: %s" % str(e)[:80], None)]
+        self.open_detail("Terminus: %s" % cmd, rows)
+
     # ---- emoji picker (chat: → opens it). Recent picks first, then Squatch Mesh's popular
     # list, then the rest of its 272, like the picker on the pager.
     EMOJI_COLS = 12
@@ -7970,6 +8080,9 @@ class UI(NavMixin):
             self.start = 0
             return True
         self.cycle_t = time.time()                     # using the keyboard holds the current screen
+        if name.startswith("ctrl+"):
+            self.ctrl_key(name[5:])
+            return True
         if self.screen == 11 and not self.menu and self.sdr and self.radio_key(name, ch):
             return True
         if self.screen == 12 and not self.menu and self.snd and self.sound_key(name):
@@ -8244,6 +8357,7 @@ class Keyboard(threading.Thread):
         self.q = q
         self.devs = []
         self.shift = False
+        self.ctrl = False
         self.caps = False
         self.stop_flag = False
         self.esc_down = 0.0
@@ -8306,6 +8420,9 @@ class Keyboard(threading.Thread):
                         if name in SHIFTS:
                             self.shift = ev.value != 0
                             continue
+                        if name in ("KEY_LEFTCTRL", "KEY_RIGHTCTRL"):
+                            self.ctrl = ev.value != 0
+                            continue
                         if name in ("KEY_ESC", "KEY_GRAVE"):          # hold ESC ~1.5 s = quit Gravy
                             if ev.value == 1:
                                 self.esc_down = time.monotonic()
@@ -8327,7 +8444,9 @@ class Keyboard(threading.Thread):
                                 self.caps = not self.caps
                             continue
                         k, ch = decode_key(name, self.shift, self.caps)
-                        if k:
+                        if k and self.ctrl and len(k) == 1 and k.isalpha():
+                            self.q.put(("ctrl+" + k, None))      # shortcuts: Ctrl + a letter
+                        elif k:
                             self.q.put((k, ch))
                 except BlockingIOError:
                     continue
