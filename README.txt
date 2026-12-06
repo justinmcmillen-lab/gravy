@@ -1,4 +1,4 @@
-GRAVY v0.24.3 - goes with your Biscuit
+GRAVY v0.25.0 - goes with your Biscuit
 By Justin McMillen
 
 INSTALL (on the CardputerZero, connected to Wi-Fi)
@@ -15,6 +15,11 @@ Then open "Gravy" from the launcher. It starts with Matrix-style code rain that 
 
 UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
+
+WHAT'S NEW IN 0.25.0
+  - LoRa without the cap: when the cap is off and no USB board is on
+    MeshCore, MeshCore chat goes through Terminus's radio (meshcore-hub)
+    over Tailscale. See LORA THROUGH TERMINUS below.
 
 WHAT'S NEW IN 0.24.3
   - ADS-B starts when you plug the RTL-SDR stick in and stops when you pull
@@ -275,6 +280,22 @@ LORA CHAT (screen 6)
   ESC goes back to the home list. Shift and Caps work.
   Ticks: ... sending   ✓ sent   ✗ failed
   Top bar shows MC or MT plus how many unread messages.
+
+LORA THROUGH TERMINUS
+  Terminus, the home server, has its own MeshCore radio and runs
+  meshcore-hub. When this Cardputer has no MeshCore radio up (the cap is
+  off or unplugged, no USB board on MeshCore), the MeshCore chat uses
+  Terminus's radio instead, over Tailscale:
+    - The chat header says "· via Terminus".
+    - What you send goes out from Terminus's radio, under Terminus's name,
+      on the Public channel or as a DM to a contact Terminus knows.
+    - What Terminus hears shows up here (not the pager's position reports
+      or its ping/status/last/help commands).
+    - When the cap or a USB board is on MeshCore again, it takes over.
+  Needs Tailscale on (the Cardputer and Terminus on the same tailnet).
+  Settings > LoRa radios shows whether Terminus can be reached.
+  config.json: "lora_terminus": false turns it off; "terminus_url" is
+  where meshcore-hub is (default http://terminus:8095, its Tailscale name).
 
 USB LORA BOARDS
   Plug a LoRa board into the Cardputer's USB port. Gravy finds it by its USB

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.24.3"
+APP_VERSION = "0.25.0"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -195,6 +195,8 @@ DEFAULT_CONFIG = {
     "lora_net": "meshcore",   # meshcore (also Squatch Mesh) | meshtastic
     "meshcore_port": 5000,    # meshcore-pi companion port
     "meshcore_channel": 0,    # 0 = Public
+    "lora_terminus": True,    # no MeshCore radio here (cap off)? chat through Terminus's radio instead
+    "terminus_url": "http://terminus:8095",   # Terminus's meshcore-hub, over Tailscale (MagicDNS)
     "wigle_api_name": "",     # from wigle.net/account (API Name, starts with AID)
     "wigle_api_token": "",
     "wdgwars_key": "",        # 64-character key from wdgwars.pl/profile
@@ -1762,6 +1764,162 @@ class UsbMesh(Mesh):
                 time.sleep(0.5)
 
 
+# ---------------------------------------------------------------- LoRa through Terminus
+# Terminus (the home server) has a MeshCore radio and runs meshcore-hub, whose web API is
+# reachable over Tailscale. When this Cardputer has no MeshCore radio of its own (the cap
+# is off, no USB board), MeshCore chat goes through it: messages go out from Terminus's
+# radio, under Terminus's name, and what Terminus hears comes back here. As soon as the
+# cap or a USB board is on MeshCore again, that radio takes over.
+class TerminusMesh(Mesh):
+    label = "Terminus"
+    POLL_ACTIVE, POLL_IDLE = 4, 30     # seconds between checks: while it's the radio in use / not
+
+    def __init__(self, cfg, hub):
+        super().__init__(cfg, hub=hub)
+        self.net = "meshcore"
+        self.url = str(cfg.get("terminus_url") or "").rstrip("/")
+        self.my_name = "Terminus"
+        self.chan_name = "Public"
+        self.last_id = ""
+        self.contacts_cache = []         # hub contacts: key, name, type, last_advert, path_len, lat, lon
+        self.channels = {}
+        self.t_contacts = 0.0
+
+    def switch(self, net=None):          # Terminus's radio is MeshCore only
+        pass
+
+    def _http(self, path, body=None, timeout=8):
+        import urllib.request
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.url + path, data=data, method="POST" if data else "GET")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+            req.add_header("X-Mesh", "1")       # the hub refuses POSTs without it
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:      # noqa: F821 (urllib.error comes with urllib.request)
+            try:
+                return e.code, json.loads(e.read() or b"{}")
+            except ValueError:
+                return e.code, {}
+
+    def in_use(self):
+        """True while the hub would pick this link for MeshCore (no radio of our own on it)."""
+        return self.hub is not None and self.hub.link_for("meshcore") is self
+
+    def _refresh_contacts(self):
+        code, st = self._http("/api/contacts")
+        if code == 200:
+            self.contacts_cache = st.get("contacts") or []
+            self.channels = {c.get("idx"): c.get("name") for c in st.get("channels") or []}
+            chan = int(self.cfg.get("meshcore_channel", 0))
+            self.chan_name = self.channels.get(chan) or "Public"
+            self.nodes_heard = len(self.contacts_cache)
+            self.t_contacts = time.time()
+
+    def _key_for(self, prefix):
+        for c in self.contacts_cache:
+            if prefix and str(c.get("key", "")).startswith(prefix):
+                return c.get("key"), c.get("name")
+        return prefix, None
+
+    def _poll(self):
+        code, d = self._http("/api/since?after=" + (self.last_id or "0"))
+        if code != 200:
+            raise OSError("hub answered %s" % code)
+        if not self.last_id:              # first contact: start from now, don't replay the log
+            self.last_id = d.get("last") or "0"
+            return
+        chan = int(self.cfg.get("meshcore_channel", 0))
+        for m in d.get("messages") or []:
+            self.last_id = max(self.last_id, str(m.get("id", "")))
+            if m.get("dir") == "out" or not self.in_use():
+                continue                  # ours, or the cap/USB radio heard it itself
+            text = m.get("text") or ""
+            if m.get("type") == "CHAN":
+                if m.get("channel_idx", 0) != chan:
+                    continue
+                who, sep, body = text.partition(": ")
+                if not sep or len(who) > 32:
+                    who, body = "?", text
+                self._incoming(who, body, False, m.get("SNR"))
+            elif m.get("type") == "PRIV":
+                # DMs to Terminus. Leave out the pager's machine traffic (positions, bot commands).
+                word = text.strip().split(" ")[0].lower().lstrip("!/") if text.strip() else ""
+                if text.startswith("#pos ") or word in ("ping", "status", "last", "help"):
+                    continue
+                key, name = self._key_for(m.get("pubkey_prefix", ""))
+                self._incoming(name or m.get("from") or "?", text, True, m.get("SNR"), key)
+        if d.get("last"):
+            self.last_id = max(self.last_id, d["last"])
+
+    def _send(self, m):
+        t = m["text"].strip()
+        if t.lower() == "/advert":
+            code, r = self._http("/api/advert", {"flood": True})
+        else:
+            to = m.get("peer") or "ch:%d" % int(self.cfg.get("meshcore_channel", 0))
+            code, r = self._http("/api/send", {"to": to, "text": t})
+        m["ok"] = code == 200
+        if not m["ok"]:
+            self.err = (r.get("error") or "Terminus answered %s" % code)[:60]
+            lora_log("via Terminus failed: %s" % self.err)
+
+    def list_contacts(self):
+        out = []
+        for c in self.contacts_cache:
+            if c.get("type") not in ("chat", 1, None):
+                continue
+            out.append(dict(key=c.get("key"), name=c.get("name") or str(c.get("key", ""))[:6],
+                            last=c.get("last_advert") or 0, lat=c.get("lat") or None, lon=c.get("lon") or None,
+                            alt=None, pos_t=c.get("last_advert") or 0, hops=c.get("path_len")))
+        return out
+
+    def own_position(self):
+        return None
+
+    def node_count(self):
+        return self.nodes_heard
+
+    def run(self):
+        if not self.url or not self.cfg.get("lora_terminus", True):
+            self.state = "off"
+            return
+        while not self.stop_flag:
+            try:
+                if self.state != "connected" or time.time() - self.t_contacts > 60:
+                    self._refresh_contacts()
+                self._poll()
+                if self.state != "connected":
+                    lora_log("Terminus hub reachable (%s)" % self.url)
+                self.state, self.err = "connected", ""
+                deadline = time.time() + (self.POLL_ACTIVE if self.in_use() else self.POLL_IDLE)
+                while not self.stop_flag and time.time() < deadline:
+                    try:
+                        m = self.outbox.get(timeout=0.3)
+                    except queue.Empty:
+                        continue
+                    try:
+                        self._send(m)
+                    except Exception:  # noqa: BLE001
+                        m["ok"] = False
+                        raise
+            except Exception as e:  # noqa: BLE001  (no Tailscale, Terminus down...)
+                if self.state == "connected":
+                    lora_log("Terminus hub lost: %s" % e)
+                self.state, self.err = "can't reach Terminus", str(e)[:60]
+                while not self.outbox.empty():       # anything queued fails rather than waits
+                    try:
+                        self.outbox.get_nowait()["ok"] = False
+                    except queue.Empty:
+                        break
+                for _ in range(40):
+                    if self.stop_flag:
+                        break
+                    time.sleep(0.5)
+
+
 class MeshHub(threading.Thread):
     """All LoRa radios together: the cap plus any USB boards. Looks like one Mesh to the UI.
     .net is the network the chat screen shows; whichever radio is on it does the talking."""
@@ -1779,11 +1937,12 @@ class MeshHub(threading.Thread):
         Mesh._load_history(self)
         self.cap = Mesh(cfg, hub=self)
         self.usb = {}                      # port -> UsbMesh
+        self.terminus = TerminusMesh(cfg, self)
         self.net = cfg.get("lora_view") or self.cap.net
 
     # ---- which radio serves what
     def links(self):
-        return [self.cap] + list(self.usb.values())
+        return [self.cap] + list(self.usb.values()) + [self.terminus]
 
     def link_for(self, net=None):
         net = net or self.net
@@ -1791,6 +1950,10 @@ class MeshHub(threading.Thread):
         for l in ready:
             if l.state == "connected":
                 return l
+        # The cap is off this Cardputer (or its radio isn't up): Terminus's radio stands in.
+        if net == "meshcore" and self.terminus.state == "connected" and not (
+                self.cap.net == net and self.cap.state == "connected"):
+            return self.terminus
         if self.cap.net == net and (self.cap.state != "off" or not ready):
             return self.cap
         return ready[0] if ready else None
@@ -1825,6 +1988,8 @@ class MeshHub(threading.Thread):
 
     def via(self):
         l = self.link_for()
+        if l is self.terminus:
+            return "via Terminus"
         return "" if l is None or l is self.cap else "USB " + l.label
 
     def node_count(self):
@@ -1907,6 +2072,7 @@ class MeshHub(threading.Thread):
     # ---- USB boards come and go
     def run(self):
         self.cap.start()
+        self.terminus.start()
         while not self.stop_flag:
             if self.cfg.get("lora_usb", True):
                 found = {p["port"]: p for p in usb_lora_ports(self.cfg)}
@@ -4959,7 +5125,9 @@ class NavMixin:
         hub = self.m
         rows = []
         for l in hub.links():
-            where = "Cap LoRa-1262" if l is hub.cap else "USB %s (%s)" % (l.label, os.path.basename(l.port))
+            where = ("Cap LoRa-1262" if l is hub.cap else
+                     "Terminus (home server, over Tailscale)" if l is getattr(hub, "terminus", None) else
+                     "USB %s (%s)" % (l.label, os.path.basename(l.port)))
             rows.append(("h", where, None))
             net = NETS.get(l.net, "not known yet")
             rows.append(("k", "Network: %s.  Status: %s." % (net, l.state), None))
@@ -4967,6 +5135,10 @@ class NavMixin:
                 rows.append(("k", "Name on the mesh: %s.  Heard: %d." % (l.my_name or "?", l.node_count()), None))
             if l.err and l.state != "connected":
                 rows.append(("t", l.err, None))
+            if l is getattr(hub, "terminus", None):
+                rows.append(("t", "Used for MeshCore only when the cap is off and no USB board is on "
+                             "MeshCore. Messages go out from Terminus's radio, as Terminus.", None))
+                continue
             if l is not hub.cap and l.state != "connected":
                 rows.append(("a", "Check this board's firmware again",
                              lambda l=l: (setattr(l, "net", ""), setattr(l, "lost", True),
