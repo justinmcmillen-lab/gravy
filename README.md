@@ -1,7 +1,7 @@
 # Gravy
 
 **A wardriving and signals app for the M5Stack CardputerZero** - goes with your Biscuit.
-By Justin McMillen. Version 0.27.1.
+By Justin McMillen. Version 0.27.2.
 
 Gravy runs on the CardputerZero's Linux and pairs with a **Biscuit Pro** (or DIY Biscuit) wardriver over
 Bluetooth - or scans with the Cardputer's own Wi-Fi and Bluetooth when there's no Biscuit around.

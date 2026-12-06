@@ -1,4 +1,4 @@
-GRAVY v0.27.1 - goes with your Biscuit
+GRAVY v0.27.2 - goes with your Biscuit
 By Justin McMillen
 
 INSTALL (on the CardputerZero, connected to Wi-Fi)
@@ -15,6 +15,10 @@ Then open "Gravy" from the launcher. It starts with Matrix-style code rain that 
 
 UPDATING FROM AN OLDER GRAVY
   Just  sudo sh install.sh  again. Your settings and logs are kept.
+
+WHAT'S NEW IN 0.27.2
+  - Home > Terminus opens the chat with Terminus in one press (no @,
+    which needs Sym). Terminus is also first in Direct messages.
 
 WHAT'S NEW IN 0.27.1
   - Shortcuts in the chat with Terminus (message box empty): P ping,
@@ -318,7 +322,8 @@ LORA THROUGH TERMINUS
   Needs Tailscale on (the Cardputer and Terminus on the same tailnet).
 
   THE CHAT WITH TERMINUS
-  Open it from the contacts list (@ in the main chat, then Terminus).
+  Open it with Home > Terminus (it shows the route: LoRa or via
+  Tailscale), or from Home > Direct messages, where it's at the top.
   With the message box empty, letters are shortcuts (shown in the box):
     P  ping     S  status (uptime, load, services)
     L  last     (what Terminus heard lately)

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "Gravy"
-APP_VERSION = "0.27.1"
+APP_VERSION = "0.27.2"
 W, H = 320, 170
 
 # ---------------------------------------------------------------- Biscuit GATT
@@ -4691,6 +4691,14 @@ class NavMixin:
         dmn = self.m.dm_unread() if hasattr(self.m, "dm_unread") else 0
         items.append(("Direct messages", ("%d new" % dmn) if dmn else "", NODEC if dmn else DIM,
                       self._open_contacts))
+        t = getattr(self.m, "terminus", None)
+        if t is not None and self.cfg.get("lora_terminus", True):
+            tc = self.terminus_contact() or self._terminus_self_contact()
+            if self.cfg.get("lora_route") == "terminus":
+                tr = "via Tailscale" if t.state == "connected" else "can't reach"
+            else:
+                tr = "LoRa" if self.terminus_contact() else ("via Tailscale" if t.state == "connected" else "can't reach")
+            items.append(("Terminus", tr + " · P S L H", GOOD if tc else DIM, self.open_terminus_chat))
         npos = sum(1 for c in (self.m.contacts() if hasattr(self.m, "contacts") else []) if c.get("lat"))
         items.append(("Mesh nodes", ("%d with location" % npos) if npos else "", BLUE if npos else DIM,
                       lambda: setattr(self, "view", "nodes")))
@@ -4784,6 +4792,7 @@ class NavMixin:
 
     def contact_items(self):
         cs = self.m.contacts() if hasattr(self.m, "contacts") else []
+        cs = sorted(cs, key=lambda c: not self.is_terminus_peer(c))      # Terminus pinned on top
         now = time.time()
         items = []
         for c in cs:
@@ -7924,6 +7933,24 @@ class UI(NavMixin):
         rk = getattr(t, "radio_key", "") if t else ""
         return (bool(rk) and str(peer.get("key", "")).startswith(rk[:12])) or \
             str(peer.get("name", "")).lower() == "terminus"
+
+    def _terminus_self_contact(self):
+        """Terminus's own entry from the hub (when going through it over Tailscale)."""
+        t = getattr(self.m, "terminus", None)
+        if t is not None and t.state == "connected" and t.radio_key:
+            return dict(key=t.radio_key, name="Terminus")
+        return None
+
+    def open_terminus_chat(self):
+        """Home > Terminus: the DM with Terminus, where P S L H R E are shortcuts."""
+        c = self.terminus_contact() or self._terminus_self_contact()
+        if c is None:
+            self.toast = ("Terminus not in contacts and not reachable", time.time())
+            return
+        if self.m.net != "meshcore":
+            self.m.switch("meshcore")
+        self.go_home()
+        self.open_dm(c)
 
     def terminus_key(self, k):
         if k in self.TERMINUS_CMDS:
